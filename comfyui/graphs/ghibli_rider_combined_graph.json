@@ -1,0 +1,189 @@
+{
+  "comfyui_graph_version": "1.0",
+  "name": "ghibli_rider_combined_graph",
+  "description": "ComfyUI graph for rider-focused Ghibli-inspired img2img workflow. Two-pass: Background stylize (Pass A) + Rider refine (Pass B) with ControlNet (Canny and optional Depth) and optional visor inpaint and upscaler. Models are placeholders; set your SD model, ControlNet models, and upscaler in ComfyUI before running.",
+  "notes": [
+    "Usage: import into ComfyUI. Attach your reference image to the 'Input Image' node. If you want Canny/Depth maps generated automatically, enable the preprocessors or provide precomputed maps.",
+    "Recommended sizes: 1024x1536 (portrait). Adjust denoising/CFG/steps to taste.",
+    "ControlNet weights and denoising are set to recommended defaults; tweak if you need stronger or weaker structural guidance. See README-like comments below for parameter suggestions."
+  ],
+  "nodes": [
+    {
+      "id": "input_image",
+      "type": "ImageInput",
+      "label": "Input Image (Reference)",
+      "params": {
+        "expected_usage": "Attach your source/reference image when running. Required."
+      }
+    },
+    {
+      "id": "canny_preproc",
+      "type": "CannyPreprocessor",
+      "label": "Canny Preprocessor",
+      "params": {
+        "threshold1": 100,
+        "threshold2": 200,
+        "invert": false
+      },
+      "inputs": {
+        "image": "input_image"
+      }
+    },
+    {
+      "id": "depth_preproc",
+      "type": "DepthPreprocessor",
+      "label": "Depth Preprocessor (optional)",
+      "params": {
+        "model": "MiDaS or other (set in ComfyUI)",
+        "normalize": true
+      },
+      "inputs": {
+        "image": "input_image"
+      }
+    },
+    {
+      "id": "mask_rider",
+      "type": "MaskPaint",
+      "label": "Rider Mask (manual or auto)",
+      "params": {
+        "description": "Paint/define mask for the rider area (helmet+torso+arms). Use a soft feather (8-20 px). If left empty, run with full-image and adjust later."
+      },
+      "inputs": {
+        "image": "input_image"
+      }
+    },
+    {
+      "id": "mask_visor",
+      "type": "MaskPaint",
+      "label": "Visor Mask (optional)",
+      "params": {
+        "description": "Small mask for helmet visor inpaint pass."
+      },
+      "inputs": {
+        "image": "input_image"
+      }
+    },
+    {
+      "id": "passA_img2img",
+      "type": "Img2Img",
+      "label": "Pass A - Background Stylize",
+      "params": {
+        "prompt": "Soft watercolor urban park background with warm dappled sunlight, gentle bokeh, and lush painterly foliage; muted architectural shapes, no legible signage or text; soft pastel palette of greens, ochres, and warm blues; dreamy, storybook atmosphere; low detail to keep focus on rider.",
+        "negative_prompt": "photo-realistic, HDR, 3d render, text, watermark, logo, signature, mutated, deformed, lowres",
+        "denoising_strength": 0.55,
+        "steps": 30,
+        "sampler": "DPM++ 2M Karras",
+        "cfg_scale": 7.5,
+        "size_x": 1024,
+        "size_y": 1536
+      },
+      "inputs": {
+        "image": "input_image"
+      }
+    },
+    {
+      "id": "passA_output",
+      "type": "ImageOutput",
+      "label": "Pass A Output",
+      "inputs": {
+        "image": "passA_img2img"
+      }
+    },
+    {
+      "id": "passB_img2img",
+      "type": "Img2Img",
+      "label": "Pass B - Rider Refine",
+      "params": {
+        "prompt": "Ghibli-inspired character closeup of a motorcycle rider: hand-painted anime illustration with warm, storybook lighting; soft, delicate linework and gentle cel shading; expressive posture and stylized proportions; detailed but painterly motorcycle jacket, gloves, and helmet—leather texture simplified to painterly strokes; stylized reflective visor with soft painted highlights (no photographic reflections); emphasize warm rim light and soft bloom. Preserve rider pose and bike geometry.",
+        "negative_prompt": "photo-realistic, 3d render, HDR, ultra-detailed metal, text, watermark, logo, signature, ugly, deformed, mutated, lowres",
+        "denoising_strength": 0.40,
+        "steps": 35,
+        "sampler": "DPM++ 2M Karras",
+        "cfg_scale": 8.0,
+        "size_x": 1024,
+        "size_y": 1536
+      },
+      "inputs": {
+        "image": "passA_img2img",
+        "mask": "mask_rider"
+      }
+    },
+    {
+      "id": "controlnet_canny",
+      "type": "ControlNet",
+      "label": "ControlNet - Canny",
+      "params": {
+        "model": "control_v1p_sd15_canny [your model name]",
+        "weight": 0.8
+      },
+      "inputs": {
+        "image": "canny_preproc",
+        "main_img2img": "passB_img2img"
+      }
+    },
+    {
+      "id": "controlnet_depth",
+      "type": "ControlNet",
+      "label": "ControlNet - Depth (optional)",
+      "params": {
+        "model": "control_depth_model [your model name]",
+        "weight": 0.6
+      },
+      "inputs": {
+        "image": "depth_preproc",
+        "main_img2img": "passB_img2img"
+      }
+    },
+    {
+      "id": "visor_inpaint",
+      "type": "InpaintImg2Img",
+      "label": "Visor Inpaint (optional)",
+      "params": {
+        "prompt": "Painted helmet visor: stylized reflective highlights, soft painterly strokes, subtle gradient, slightly opaque so the visor reads as a painted surface — no photo reflections.",
+        "negative_prompt": "photo-realistic, text, watermark",
+        "denoising_strength": 0.25,
+        "steps": 22,
+        "sampler": "DPM++ 2M Karras",
+        "cfg_scale": 7.0
+      },
+      "inputs": {
+        "image": "passB_img2img",
+        "mask": "mask_visor"
+      }
+    },
+    {
+      "id": "upscale",
+      "type": "Upscale",
+      "label": "Upscaler (stub)",
+      "params": {
+        "model": "Real-ESRGAN or SD upscaler - set in ComfyUI",
+        "scale": 1.5
+      },
+      "inputs": {
+        "image": "visor_inpaint"
+      }
+    },
+    {
+      "id": "final_output",
+      "type": "ImageOutput",
+      "label": "Final Output",
+      "inputs": {
+        "image": "upscale"
+      }
+    }
+  ],
+  "readme": {
+    "summary": "Import this JSON into ComfyUI. Connect your models in the ControlNet nodes and SD base model in the Img2Img nodes. Attach your reference image to the Input Image node. Paint or supply the rider/visor masks via the MaskPaint nodes or use ComfyUI's mask tools. Run nodes in sequence: canny/depth preprocess -> Pass A (background) -> Pass B (rider refine with ControlNet and rider mask) -> visor inpaint -> upscale -> final output.",
+    "recommended_models": [
+      "SD base model: a v1.5 or v2.1 anime-capable model or your preferred SD model",
+      "ControlNet Canny: control_v1p_sd15_canny or equivalent",
+      "ControlNet Depth: control_v11p_sd15_depth or equivalent (optional)",
+      "Upscaler: Real-ESRGAN or SD upscaler"
+    ],
+    "recommended_tuning": [
+      "If the bike loses structure in Variant A (cartoon), increase ControlNet weight or reduce denoising by 0.05.",
+      "If Variant B (painterly) remains too photographic, slightly increase denoising (0.05) and add 'canvas texture' to the prompt.",
+      "For best visor results: mask the visor precisely and run the Visor Inpaint node last."
+    ]
+  }
+}
